@@ -1,0 +1,15 @@
+services:
+  frontend:
+    image: nginx:alpine
+    container_name: nginx_frontend
+    ports:
+      - "80:80"
+    volumes:
+      - .:/usr/share/nginx/html
+    networks:
+      - tubes_net
+
+networks:
+  tubes_net:
+    external: true
+    name: rental_network

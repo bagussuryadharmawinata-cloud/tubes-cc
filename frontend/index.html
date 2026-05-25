@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rental Mobil Pro - Tubes CC</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f4f4f9; margin: 0; padding: 0; }
+        header { background: #2c3e50; color: white; padding: 25px; text-align: center; }
+        
+        /* Navigasi / Auth Section */
+        #auth-section { background: #ecf0f1; padding: 15px; border-bottom: 2px solid #bdc3c7; text-align: right; }
+        input[type="text"], input[type="password"] { padding: 8px; border-radius: 5px; border: 1px solid #ccc; margin-left: 5px; }
+        button { padding: 8px 15px; border-radius: 5px; border: none; background: #3498db; color: white; cursor: pointer; font-weight: bold; }
+        button:hover { background: #2980b9; }
+
+        /* Grid Mobil */
+        .car-container { display: flex; gap: 25px; justify-content: center; flex-wrap: wrap; padding: 40px; }
+        .car-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); width: 280px; text-align: center; }
+        .car-card h3 { margin: 10px 0 5px 0; color: #2c3e50; }
+        .price { color: #27ae60; font-weight: bold; font-size: 1.15em; margin: 5px 0 15px 0; }
+        
+        /* Gambar Mobil */
+        .car-img { width: 100%; height: 160px; object-fit: cover; border-radius: 8px; background-color: #eaeaea; }
+        
+        /* Badge Status */
+        .status-badge { display: inline-block; padding: 6px 12px; border-radius: 20px; font-size: 0.8em; font-weight: bold; margin-bottom: 15px; }
+        .available { background: #d4edda; color: #155724; }
+        .rented { background: #fff3cd; color: #856404; }
+        .unavailable { background: #f8d7da; color: #721c24; }
+        
+        /* Form Sewa & Admin Control */
+        .action-box { margin-top: 15px; padding-top: 15px; border-top: 1px dashed #ccc; text-align: left; }
+        .action-box label { font-size: 0.75em; font-weight: bold; display: block; margin-bottom: 4px; color: #7f8c8d; }
+        select, input[type="date"] { padding: 8px; border-radius: 4px; width: 100%; box-sizing: border-box; margin-bottom: 10px; border: 1px solid #ccc; }
+        .btn-rent { width: 100%; background: #27ae60; padding: 10px; margin-top: 5px; color: white; border-radius: 5px; border: none; font-weight: bold; cursor: pointer; }
+        .btn-rent:hover { background: #219150; }
+        .rent-info { font-size: 0.82em; color: #2c3e50; background: #e8f4f8; padding: 8px; border-radius: 5px; margin-bottom: 10px; border-left: 4px solid #3498db; text-align: left; }
+    </style>
+</head>
+<body>
+
+<div id="auth-section">
+    <div id="login-form">
+        <input type="text" id="username" placeholder="Username (admin/client)">
+        <input type="password" id="password" placeholder="Password">
+        <button onclick="login()">Login</button>
+    </div>
+    <div id="user-info" style="display: none;">
+        <span id="welcome-msg" style="margin-right: 15px; font-weight: bold;"></span>
+        <button onclick="logout()" style="background: #e74c3c;">Logout</button>
+    </div>
+</div>
+
+<header>
+    <h1>Aplikasi Rental Mobil</h1>
+    <p>Sistem Terintegrasi Docker & AWS (JWT Protected)</p>
+</header>
+
+<div class="car-container" id="car-list">
+    </div>
+
+<script>
+    // ==============================================================================
+    // SOLUSI OTOMATIS: Deteksi IP secara dinamis (Lokal maupun AWS EC2)
+    // ==============================================================================
+    const currentHost = window.location.hostname; 
+    const API_BASE_URL = `http://${currentHost}:8000`;
+
+    let token = localStorage.getItem('token') || null;
+    let userRole = localStorage.getItem('role') || null;
+
+    if (token && userRole) {
+        tampilkanMenuUser(userRole);
+    }
+
+    // --- FUNGSI AUTH ---
+    function login() {
+        const user = document.getElementById('username').value;
+        const pass = document.getElementById('password').value;
+
+        const formData = new FormData();
+        formData.append('username', user);
+        formData.append('password', pass);
+
+        fetch(`${API_BASE_URL}/api/login`, {
+            method: 'POST',
+            body: formData
+        })
+        .then(res => {
+            if (!res.ok) throw new Error('Unauthorized');
+            return res.json();
+        })
+        .then(data => {
+            token = data.access_token;
+            userRole = data.role;
+            localStorage.setItem('token', token);
+            localStorage.setItem('role', userRole);
+            
+            tampilkanMenuUser(userRole);
+            loadCars(); 
+        })
+        .catch(err => {
+            alert("Username atau Password salah!");
+        });
+    }
+
+    function tampilkanMenuUser(role) {
+        document.getElementById('login-form').style.display = 'none';
+        document.getElementById('user-info').style.display = 'block';
+        document.getElementById('welcome-msg').innerText = "Status Login: " + role.toUpperCase();
+    }
+
+    function logout() {
+        token = null;
+        userRole = null;
+        localStorage.clear(); 
+        document.getElementById('login-form').style.display = 'block';
+        document.getElementById('user-info').style.display = 'none';
+        document.getElementById('username').value = '';
+        document.getElementById('password').value = '';
+        loadCars();
+    }
+
+    // --- RENDERING DATA MOBIL & FOTO ---
+    function loadCars() {
+        fetch(`${API_BASE_URL}/api/cars`)
+            .then(res => res.json())
+            .then(data => {
+                const container = document.getElementById('car-list');
+                container.innerHTML = '';
+                
+                data.forEach(car => {
+                    let statusClass = 'available';
+                    if (car.status === 'Sedang Disewa') statusClass = 'rented';
+                    if (car.status === 'Tidak Tersedia') statusClass = 'unavailable';
+                    
+                    let controlUI = `<div class="status-badge ${statusClass}">${car.status}</div>`;
+                    
+                    if (car.status === 'Sedang Disewa' && car.rent_start && car.rent_end) {
+                        controlUI += `<div class="rent-info">🗓️ Sewa: <b>${car.rent_start}</b> s/d <b>${car.rent_end}</b></div>`;
+                    }
+                    
+                    if (userRole === 'admin') {
+                        controlUI += `
+                            <div class="action-box">
+                                <label>UBAH STATUS (ADMIN):</label>
+                                <select onchange="updateStatus(${car.id}, this.value)">
+                                    <option value="Tersedia" ${car.status === 'Tersedia' ? 'selected' : ''}>Tersedia</option>
+                                    <option value="Sedang Disewa" ${car.status === 'Sedang Disewa' ? 'selected' : ''}>Sedang Disewa</option>
+                                    <option value="Tidak Tersedia" ${car.status === 'Tidak Tersedia' ? 'selected' : ''}>Tidak Tersedia</option>
+                                </select>
+                            </div>
+                        `;
+                    }
+                    
+                    if (userRole === 'user' && car.status === 'Tersedia') {
+                        controlUI += `
+                            <div class="action-box">
+                                <label>TANGGAL MULAI:</label>
+                                <input type="date" id="start-${car.id}">
+                                
+                                <label>TANGGAL SELESAI (MAKS 3 HARI):</label>
+                                <input type="date" id="end-${car.id}">
+                                
+                                <button class="btn-rent" onclick="sewaMobil(${car.id})">Sewa Sekarang</button>
+                            </div>
+                        `;
+                    }
+
+                    container.innerHTML += `
+                        <div class="car-card">
+                            <img class="car-img" src="${API_BASE_URL}/images/${car.image_url || 'default.jpg'}" alt="${car.name}">
+                            <h3>${car.name}</h3>
+                            <p class="price">Rp ${car.price.toLocaleString('id-ID')}/hari</p>
+                            ${controlUI}
+                        </div>
+                    `;
+                });
+            })
+            .catch(err => {
+                document.getElementById('car-list').innerHTML = `<p style="color:red; font-weight:bold;">Gagal terhubung ke Backend!</p>`;
+            });
+    }
+
+    // --- PROSES RENTAL (USER) ---
+    function sewaMobil(carId) {
+        const startDate = document.getElementById(`start-${carId}`).value;
+        const endDate = document.getElementById(`end-${carId}`).value;
+
+        if (!startDate || !endDate) {
+            alert("Harap isi tanggal mulai dan selesai!");
+            return;
+        }
+
+        fetch(`${API_BASE_URL}/api/cars/${carId}/rent`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                start_date: startDate,
+                end_date: endDate
+            })
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (res.ok) {
+                alert("Berhasil! " + data.message);
+                loadCars(); 
+            } else {
+                alert("Gagal: " + data.detail); 
+            }
+        })
+        .catch(err => console.error(err));
+    }
+
+    // --- PROSES UPDATE STATUS (ADMIN) ---
+    function updateStatus(id, newStatus) {
+        fetch(`${API_BASE_URL}/api/cars/${id}/status?new_status=${newStatus}`, {
+            method: 'PUT',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        })
+        .then(res => {
+            if (res.ok) {
+                alert("Status berhasil diperbarui!");
+                loadCars(); 
+            } else {
+                alert("Gagal memperbarui status.");
+            }
+        })
+    }
+
+    loadCars();
+</script>
+
+</body>
+</html>
